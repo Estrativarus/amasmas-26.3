@@ -27,8 +27,10 @@ import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @EventBusSubscriber(modid = Amasmas.MOD_ID)
@@ -52,17 +54,28 @@ public class PlayerLivesEvents {
     private static final Map<UUID, PosicionMuerte>
             POSICIONES_MUERTE = new HashMap<>();
 
+    /* Muertes ya contadas que aún no han reaparecido. */
+    private static final Set<UUID> MUERTES_PROCESADAS = new HashSet<>();
+
     /*
      * LOWEST: solo contamos muertes que otros listeners no hayan cancelado.
      */
-    @SubscribeEvent(priority = EventPriority.LOWEST)
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
     public static void onPlayerDeath(LivingDeathEvent event) {
 
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         if (!(player.level() instanceof ServerLevel level)) return;
 
+        if (event.isCanceled()) {
+            LOGGER.warn("[Vidas] Muerte CANCELADA por otro código: {} vida={} causa={}",
+                    player.getGameProfile().name(), player.getHealth(),
+                    event.getSource().type().msgId());
+            return;
+        }
+
         MinecraftServer server = level.getServer();
         UUID uuid = player.getUUID();
+        MUERTES_PROCESADAS.add(uuid);
 
         LOGGER.info("[Vidas] Muerte detectada: {} ({}) causa={}",
                 player.getGameProfile().name(), uuid,
@@ -137,8 +150,12 @@ public class PlayerLivesEvents {
 
         List<ItemStack> copia = INVENTARIOS_PENDIENTES.remove(uuid);
         POSICIONES_MUERTE.remove(uuid);
+        boolean procesada = MUERTES_PROCESADAS.remove(uuid);
 
-        if (copia == null) return;
+        if (copia == null) {
+            if (!procesada) recuperarMuerteNoRegistrada(event);
+            return;
+        }
 
         var inventario = event.getEntity().getInventory();
         int cantidadSlots = Math.min(copia.size(), inventario.getContainerSize());
@@ -150,6 +167,46 @@ public class PlayerLivesEvents {
         inventario.setChanged();
 
         LOGGER.info("[Vidas] Inventario restaurado para {}", uuid);
+    }
+
+    /*
+     * Red de seguridad: el jugador reaparece tras una muerte que nunca
+     * pasó por onPlayerDeath. El jugador antiguo aún tiene sus objetos.
+     */
+    private static void recuperarMuerteNoRegistrada(PlayerEvent.Clone event) {
+
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (!(event.getOriginal().level() instanceof ServerLevel nivel)) return;
+
+        var antiguo = event.getOriginal().getInventory();
+
+        // Inventario vacío: ya se soltó o no hay nada que recuperar.
+        if (antiguo.isEmpty()) return;
+
+        int vidas = PlayerLivesSavedData.get(nivel.getServer())
+                .registrarMuerte(player.getUUID());
+
+        LOGGER.warn("[Vidas] Muerte no registrada de {}; vidas restantes: {}",
+                player.getGameProfile().name(), vidas);
+
+        if (vidas > 0) {
+            var nuevo = player.getInventory();
+            for (int i = 0; i < antiguo.getContainerSize(); i++) {
+                nuevo.setItem(i, antiguo.getItem(i).copy());
+            }
+            nuevo.setChanged();
+        } else {
+            Vec3 pos = event.getOriginal().position();
+            for (int i = 0; i < antiguo.getContainerSize(); i++) {
+                ItemStack stack = antiguo.getItem(i);
+                if (!stack.isEmpty()) {
+                    nivel.addFreshEntity(new ItemEntity(
+                            nivel, pos.x, pos.y, pos.z, stack.copy()));
+                }
+            }
+        }
+
+        enviarMensajeVidas(player, vidas, vidas > 0);
     }
 
     /*
@@ -176,6 +233,9 @@ public class PlayerLivesEvents {
                         p.nivel(), p.pos().x, p.pos().y, p.pos().z, stack));
             }
         }
+
+        // Ya están en el suelo: que no se guarden también en el jugador.
+        player.getInventory().clearContent();
     }
 
     private static void mostrarAvisoGlobalDeMuerte(
