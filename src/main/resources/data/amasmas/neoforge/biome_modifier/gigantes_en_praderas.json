@@ -4,7 +4,7 @@
   "spawners": [
     {
       "type": "amasmas:gigante",
-      "weight": 50,
+      "weight": 100,
       "count": 1
     }
   ]

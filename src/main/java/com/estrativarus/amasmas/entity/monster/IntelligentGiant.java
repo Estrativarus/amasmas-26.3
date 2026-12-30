@@ -3,6 +3,7 @@ package com.estrativarus.amasmas.entity.monster;
 import com.estrativarus.amasmas.item.ModItems;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -17,6 +18,12 @@ import net.minecraft.world.entity.monster.Giant;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ServerLevelAccessor;
+
 
 public final class IntelligentGiant
         extends Giant {
@@ -25,7 +32,7 @@ public final class IntelligentGiant
             600.0D;
 
     private static final double DANO_ATAQUE =
-            1000.0D;
+            600.0D;
 
     private static final double VELOCIDAD =
             1.00D;
@@ -43,9 +50,34 @@ public final class IntelligentGiant
                 level
         );
 
-        this.setPersistenceRequired();
         this.xpReward =
                 50;
+    }
+
+    public static boolean canSpawn(
+            EntityType<IntelligentGiant> entityType,
+            ServerLevelAccessor level,
+            EntitySpawnReason reason,
+            BlockPos pos,
+            RandomSource random
+    ) {
+        // Solo de noche, al aire libre y con las reglas normales de monstruo.
+        return level.getLevel().isDarkOutside()
+                && level.canSeeSky(pos)
+                && Monster.checkMonsterSpawnRules(
+                        entityType, level, reason, pos, random);
+    }
+
+    /*
+     * El Giant vanilla prefiere la luz, lo que impide que aparezca
+     * de noche. Aquí hacemos que prefiera la oscuridad.
+     */
+    @Override
+    public float getWalkTargetValue(
+            BlockPos pos,
+            LevelReader level
+    ) {
+        return -level.getPathfindingCostFromLightLevels(pos);
     }
 
     public static AttributeSupplier.Builder crearAtributos() {

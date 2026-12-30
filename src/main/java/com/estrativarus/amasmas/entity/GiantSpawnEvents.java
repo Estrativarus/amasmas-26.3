@@ -13,6 +13,10 @@ public final class GiantSpawnEvents {
     private static final int DIA_INICIO =
             21;
 
+    /*
+     * Solo bloquea antes del día de inicio. A partir de ahí no toca
+     * el resultado, y deciden las reglas de IntelligentGiant.
+     */
     @SubscribeEvent
     public static void onGiantSpawnPlacement(
             MobSpawnEvent.SpawnPlacementCheck event
@@ -24,11 +28,8 @@ public final class GiantSpawnEvents {
             return;
         }
 
-        if (!(event.getLevel()
-                instanceof ServerLevel level)) {
-
-            return;
-        }
+        ServerLevel level =
+                event.getLevel().getLevel();
 
         int diaActual =
                 SistemaDiasSavedData
@@ -43,59 +44,7 @@ public final class GiantSpawnEvents {
                             .Result
                             .FAIL
             );
-
-            return;
         }
-
-        event.setResult(
-                MobSpawnEvent
-                        .SpawnPlacementCheck
-                        .Result
-                        .SUCCEED
-        );
-    }
-
-    @SubscribeEvent
-    public static void onGiantPositionCheck(
-            MobSpawnEvent.PositionCheck event
-    ) {
-
-        if (event.getEntity()
-                .getType()
-                != ModEntities.GIGANTE.get()) {
-
-            return;
-        }
-
-        if (!(event.getLevel()
-                instanceof ServerLevel level)) {
-
-            return;
-        }
-
-        int diaActual =
-                SistemaDiasSavedData
-                        .get(level.getServer())
-                        .getDiaActual();
-
-        if (diaActual < DIA_INICIO) {
-
-            event.setResult(
-                    MobSpawnEvent
-                            .PositionCheck
-                            .Result
-                            .FAIL
-            );
-
-            return;
-        }
-
-        event.setResult(
-                MobSpawnEvent
-                        .PositionCheck
-                        .Result
-                        .SUCCEED
-        );
     }
 
     private GiantSpawnEvents() {
